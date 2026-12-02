@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#112a2a">
+  <title>Analisis Ekspresi Wajah</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <div class="brand"><span class="face-mark" aria-hidden="true"></span> RAF-DB · Custom CNN</div>
+      <span id="model-status" class="pill status-pill">Memeriksa model</span>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div class="intro">
+      <div>
+        <h1>Analisis ekspresi wajah</h1>
+        <p class="description">Pilih foto atau gunakan webcam untuk melihat prediksi dan area wajah yang disorot Grad-CAM.</p>
+      </div>
+    </div>
+    <p id="startup-message" class="startup-message" role="alert" hidden></p>
+
+    <div class="workspace">
+      <section class="card input-card" aria-labelledby="input-title">
+        <h2 id="input-title">Sumber gambar</h2>
+        <div class="switcher" aria-label="Mode gambar">
+          <button type="button" data-mode="upload" aria-pressed="true">Unggah foto</button>
+          <button type="button" data-mode="camera" aria-pressed="false">Webcam</button>
+        </div>
+
+        <div id="upload-panel">
+          <div class="photo-stage">
+            <div id="upload-empty" class="empty-stage">
+              <span class="stage-symbol photo-symbol" aria-hidden="true"></span>
+              <strong>Pilih foto wajah</strong>
+              <span>JPG, PNG, atau WebP · Maksimal 4 MB</span>
+            </div>
+            <img id="photo-preview" alt="Foto yang dipilih" hidden>
+          </div>
+          <input id="photo-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+          <div class="actions">
+            <button id="choose-photo" type="button" class="button secondary">Pilih foto</button>
+            <button id="analyze-photo" type="button" class="button primary" disabled>Analisis foto</button>
+          </div>
+          <p id="photo-name" class="file-name"></p>
+        </div>
+
+        <div id="camera-panel" hidden>
+          <div class="camera-stage">
+            <div id="camera-empty" class="empty-stage">
+              <span class="stage-symbol camera-symbol" aria-hidden="true"></span>
+              <strong>Buka webcam</strong>
+              <span>Posisikan satu wajah di depan kamera.</span>
+            </div>
+            <div id="camera-feed" class="camera-feed" hidden>
+              <video id="camera-video" muted playsinline autoplay aria-label="Preview webcam"></video>
+              <canvas id="camera-box" aria-hidden="true"></canvas>
+            </div>
+          </div>
+          <div class="actions camera-actions">
+            <button id="start-camera" type="button" class="button secondary">Mulai kamera</button>
+            <button id="capture-camera" type="button" class="button primary" disabled>Capture &amp; Prediksi</button>
+            <button id="stop-camera" type="button" class="button quiet" disabled>Berhenti</button>
+          </div>
+          <label class="live-toggle"><input id="live-prediction" type="checkbox"> Prediksi live</label>
+        </div>
+        <p id="input-status" class="input-status" role="status"></p>
+      </section>
+
+      <section class="card prediction-card" aria-labelledby="result-title">
+        <h2 id="result-title">Hasil prediksi</h2>
+        <div id="result-empty" class="result-empty">
+          <span class="stage-symbol result-symbol" aria-hidden="true"></span>
+          <strong>Belum ada hasil</strong>
+          <span>Hasil analisis akan muncul di sini.</span>
+        </div>
+        <div id="result-content" hidden>
+          <p id="result-tag" class="eyebrow">Prediksi teratas</p>
+          <div class="winner">
+            <div><strong id="result-label"></strong><span id="result-original"></span></div>
+            <span id="result-score"></span>
+          </div>
+          <h3>Skor per kelas</h3>
+          <ul id="score-list" class="score-list"></ul>
+        </div>
+      </section>
+    </div>
+
+    <section class="card report-card" aria-labelledby="gradcam-title">
+      <div class="report-header">
+        <div>
+          <h2 id="gradcam-title">Grad-CAM</h2>
+          <p class="description">Warna hangat menandai area yang berkontribusi pada kelas yang diprediksi model.</p>
+        </div>
+        <div class="actions report-actions">
+          <a id="download-prediction" class="button secondary" download="prediksi-rafdb.png" hidden>Unduh prediksi</a>
+          <a id="download-gradcam" class="button secondary" download="gradcam-rafdb.png" hidden>Unduh Grad-CAM</a>
+        </div>
+      </div>
+      <p id="report-empty" class="report-empty">Analisis foto atau klik Capture &amp; Prediksi untuk membuat Grad-CAM.</p>
+      <div id="report-content" class="report-content" hidden>
+        <figure>
+          <img id="annotated-image" alt="Foto hasil prediksi dengan kotak wajah">
+          <figcaption>Foto dengan anotasi prediksi</figcaption>
+        </figure>
+        <figure>
+          <img id="gradcam-image" alt="Crop wajah, heatmap Grad-CAM, dan overlay">
+          <figcaption>Crop wajah, heatmap, dan overlay Grad-CAM</figcaption>
+        </figure>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
