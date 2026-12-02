@@ -1,6 +1,6 @@
-# Webapp RAF-DB untuk Vercel Hobby
+# Webapp RAF-DB - Vercel
 
-Versi ini mempertahankan unggah foto, webcam live, Capture & Prediksi, tujuh skor ekspresi, Grad-CAM, dan unduhan PNG. Backend FastAPI memakai **LiteRT**. Konversi dilakukan sekali dari bobot Custom CNN yang sama.
+Fitur utama berupa unggah foto, webcam live, Capture & Prediksi, tujuh skor ekspresi, Grad-CAM, dan unduhan PNG. Backend FastAPI memakai **LiteRT**. Konversi dilakukan sekali dari bobot Custom CNN yang sama.
 
 ## 1. Konversi model hasil ekspor
 
