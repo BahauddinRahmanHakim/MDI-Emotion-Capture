@@ -2,6 +2,10 @@
 
 const el = (id) => document.getElementById(id);
 const modeButtons = [...document.querySelectorAll("[data-mode]")];
+const reportButtons = [...document.querySelectorAll("[data-report-view]")];
+const enlargeButtons = [...document.querySelectorAll("[data-enlarge]")];
+const uploadStage = el("upload-stage");
+const imageDialog = el("image-dialog");
 const video = el("camera-video");
 const overlay = el("camera-box");
 const frameCanvas = document.createElement("canvas");
@@ -21,6 +25,7 @@ let cameraSession = 0;
 let stillRequest = null;
 let liveRequest = null;
 let liveTimer;
+let reportView = "gradcam";
 
 function percent(value) {
   return new Intl.NumberFormat("id-ID", {
@@ -36,11 +41,15 @@ function message(content = "", isError = false) {
 
 function updateButtons() {
   el("analyze-photo").disabled = !modelReady || !photo || Boolean(stillRequest);
+  el("analyze-photo").textContent = mode === "upload" && stillRequest
+    ? "Menganalisis…" : "Analisis foto";
   el("start-camera").disabled = !modelReady || cameraState === "opening" ||
     cameraState === "live" || Boolean(stillRequest);
-  el("start-camera").textContent = cameraState === "frozen" ? "Lanjut live" : "Mulai kamera";
+  el("start-camera").hidden = cameraState === "live" || cameraState === "opening";
+  el("start-camera").textContent = cameraState === "frozen" ? "Lanjut kamera" : "Mulai kamera";
   el("capture-camera").disabled = !modelReady || cameraState !== "live" || Boolean(stillRequest);
   el("stop-camera").disabled = cameraState === "idle";
+  el("stop-camera").hidden = cameraState === "idle";
 }
 
 async function checkStatus() {
@@ -68,9 +77,23 @@ function clearPrediction() {
 function clearReport() {
   el("report-empty").hidden = false;
   el("report-content").hidden = true;
+  el("report-controls").hidden = true;
+  reportView = "gradcam";
   for (const id of ["download-prediction", "download-gradcam"]) {
     el(id).hidden = true;
     el(id).removeAttribute("href");
+  }
+}
+
+function showReportView(view) {
+  reportView = view;
+  const showPhoto = view === "photo";
+  el("prediction-figure").hidden = !showPhoto;
+  el("gradcam-figure").hidden = showPhoto;
+  el("download-prediction").hidden = !showPhoto;
+  el("download-gradcam").hidden = showPhoto;
+  for (const button of reportButtons) {
+    button.setAttribute("aria-pressed", String(button.dataset.reportView === view));
   }
 }
 
@@ -123,8 +146,9 @@ function showReport(result) {
     const url = `data:image/png;base64,${data}`;
     el(imageId).src = url;
     el(linkId).href = url;
-    el(linkId).hidden = false;
   }
+  showReportView(reportView);
+  el("report-controls").hidden = false;
   el("report-empty").hidden = true;
   el("report-content").hidden = false;
 }
@@ -176,7 +200,11 @@ function selectPhoto(file) {
   clearReport();
   el("photo-preview").hidden = true;
   el("upload-empty").hidden = false;
+  el("photo-hint").hidden = false;
+  el("replace-photo").hidden = true;
+  el("photo-name").hidden = true;
   el("photo-name").textContent = "";
+  el("photo-name").removeAttribute("title");
   if (!file) {
     message();
   } else if (!validTypes.has(file.type) || file.size > maxImageBytes) {
@@ -187,7 +215,11 @@ function selectPhoto(file) {
     el("photo-preview").src = photoUrl;
     el("photo-preview").hidden = false;
     el("upload-empty").hidden = true;
+    el("photo-hint").hidden = true;
+    el("replace-photo").hidden = false;
+    el("photo-name").hidden = false;
     el("photo-name").textContent = file.name;
+    el("photo-name").title = file.name;
     message();
   }
   updateButtons();
@@ -237,7 +269,7 @@ function drawBox(result) {
   overlay.height = result.image_height;
   if (!result.found) return;
   const context = overlay.getContext("2d");
-  context.strokeStyle = "#4ff0bf";
+  context.strokeStyle = "#d9f36c";
   context.lineWidth = Math.max(2, result.image_width / 220);
   context.strokeRect(...result.box);
 }
@@ -304,7 +336,7 @@ async function startCamera() {
     await video.play();
     if (session !== cameraSession) return;
     cameraState = "live";
-    message("Kamera aktif. Klik Capture & Prediksi untuk mengambil foto.");
+    message("Kamera aktif.");
     updateButtons();
     if (liveEnabled(session)) predictLive(session);
   } catch (error) {
@@ -334,7 +366,24 @@ function switchMode(nextMode) {
 for (const button of modeButtons) {
   button.addEventListener("click", () => switchMode(button.dataset.mode));
 }
-el("choose-photo").addEventListener("click", () => el("photo-input").click());
+for (const id of ["choose-photo", "replace-photo"]) {
+  el(id).addEventListener("click", () => el("photo-input").click());
+}
+uploadStage.addEventListener("dragover", (event) => {
+  if (!event.dataTransfer.types.includes("Files")) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "copy";
+  uploadStage.dataset.dropActive = "true";
+});
+uploadStage.addEventListener("dragleave", (event) => {
+  if (!uploadStage.contains(event.relatedTarget)) delete uploadStage.dataset.dropActive;
+});
+uploadStage.addEventListener("drop", (event) => {
+  event.preventDefault();
+  delete uploadStage.dataset.dropActive;
+  const file = event.dataTransfer.files[0];
+  if (file) selectPhoto(file);
+});
 el("photo-input").addEventListener("change", (event) => {
   selectPhoto(event.target.files[0]);
   event.target.value = "";
@@ -365,6 +414,20 @@ el("live-prediction").addEventListener("change", () => {
   if (liveEnabled(cameraSession)) predictLive(cameraSession);
   else if (cameraState === "live") message("Prediksi live dijeda. Anda masih bisa mengambil foto.");
 });
+for (const button of reportButtons) {
+  button.addEventListener("click", () => showReportView(button.dataset.reportView));
+}
+for (const button of enlargeButtons) {
+  button.addEventListener("click", () => {
+    const source = el(button.dataset.enlarge);
+    const target = el("dialog-image");
+    target.src = source.src;
+    target.alt = source.alt;
+    el("image-dialog-title").textContent = source.id === "gradcam-image" ? "Grad-CAM" : "Foto prediksi";
+    imageDialog.showModal();
+  });
+}
+imageDialog.addEventListener("close", () => el("dialog-image").removeAttribute("src"));
 window.addEventListener("pagehide", () => {
   stopCamera();
   cancelStill();
