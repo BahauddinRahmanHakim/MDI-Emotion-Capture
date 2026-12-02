@@ -1,6 +1,7 @@
 import base64
 import io
 import json
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
@@ -10,8 +11,17 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps, UnidentifiedImageError
 
 
+logger = logging.getLogger(__name__)
+
+
 class InvalidImage(ValueError):
     pass
+
+
+class ModelStartupError(RuntimeError):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
 
 
 @dataclass(frozen=True)
@@ -118,29 +128,75 @@ def render_gradcam(face: np.ndarray, heatmap: np.ndarray) -> str:
 class ExpressionPredictor:
     def __init__(self, model_path: Path, metadata: ModelMetadata):
         if not model_path.is_file():
-            raise FileNotFoundError(f"File {model_path.name} belum ada di folder model.")
+            raise ModelStartupError(
+                "missing_model",
+                f"File {model_path.name} tidak ditemukan. Periksa folder models di repo dan setting MODEL_PATH.",
+            )
 
-        from ai_edge_litert.interpreter import Interpreter
+        try:
+            with model_path.open("rb") as file:
+                header = file.read(128)
+        except OSError as error:
+            raise ModelStartupError("model_read_failed", "File model ada, tetapi tidak dapat dibaca.") from error
+        if header.startswith(b"version https://git-lfs.github.com/spec/v1"):
+            raise ModelStartupError(
+                "git_lfs_pointer",
+                "Deploy menerima pointer Git LFS. Tambahkan file .tflite biner hasil konversi secara langsung.",
+            )
+        if header[4:8] != b"TFL3":
+            raise ModelStartupError(
+                "invalid_model_format",
+                "File model bukan biner TFLite. Jalankan notebook konversi lalu unggah file .tflite yang dihasilkannya.",
+            )
+
+        try:
+            from ai_edge_litert.interpreter import Interpreter
+        except (ImportError, OSError, RuntimeError) as error:
+            raise ModelStartupError(
+                "litert_unavailable",
+                "Runtime LiteRT gagal diimpor. Periksa requirements.txt, Python 3.12, dan Runtime Logs.",
+            ) from error
 
         self.metadata = metadata
         self.lock = Lock()
-        self.interpreter = Interpreter(model_path=str(model_path), num_threads=1)
-        signature = self.interpreter.get_signature_list().get("predict", {})
+        try:
+            self.interpreter = Interpreter(model_path=str(model_path), num_threads=1)
+            signatures = self.interpreter.get_signature_list()
+        except (OSError, RuntimeError, ValueError) as error:
+            raise ModelStartupError(
+                "litert_load_failed", "LiteRT gagal membuka file model. Periksa Runtime Logs."
+            ) from error
+        signature = signatures.get("predict", {})
         if set(signature.get("inputs", [])) != {"face"} or set(signature.get("outputs", [])) != {"heatmap", "logits"}:
-            raise ValueError("Gunakan file TFLite dari notebook konversi yang disertakan.")
-        self.run = self.interpreter.get_signature_runner("predict")
-
-        cascade = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
-        self.detector = cv2.CascadeClassifier(str(cascade))
-        if self.detector.empty():
-            raise RuntimeError("Haar Cascade OpenCV gagal dimuat.")
-
-        result = self.run(face=np.zeros((1, *metadata.input_shape), dtype=np.float32))
+            logger.error("Signature LiteRT yang ditemukan pada %s: %s", model_path.name, signatures)
+            raise ModelStartupError(
+                "invalid_signature",
+                "File model tidak punya signature predict dengan face, logits, dan heatmap. Gunakan hasil notebook konversi.",
+            )
+        try:
+            self.run = self.interpreter.get_signature_runner("predict")
+            result = self.run(face=np.zeros((1, *metadata.input_shape), dtype=np.float32))
+        except (OSError, RuntimeError, ValueError) as error:
+            raise ModelStartupError(
+                "model_warmup_failed", "Model terbuka, tetapi gagal memproses input uji. Periksa Runtime Logs."
+            ) from error
         logits, heatmap = result["logits"], result["heatmap"]
         if logits.shape != (1, len(metadata.labels)) or not np.isfinite(logits).all():
-            raise RuntimeError("Model gagal menghasilkan skor untuk input uji.")
+            raise ModelStartupError("invalid_logits", "Skor dari model tidak cocok dengan tujuh kelas pada metadata.")
         if heatmap.shape != (12, 12) or not np.isfinite(heatmap).all():
-            raise RuntimeError("Heatmap LiteRT tidak cocok dengan model RAF-DB.")
+            raise ModelStartupError("invalid_heatmap", "Heatmap dari model tidak cocok dengan konfigurasi RAF-DB.")
+
+        try:
+            cascade = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
+            self.detector = cv2.CascadeClassifier(str(cascade))
+        except (AttributeError, cv2.error) as error:
+            raise ModelStartupError(
+                "face_detector_unavailable", "Detektor wajah OpenCV gagal dimuat. Periksa versi OpenCV dan Runtime Logs."
+            ) from error
+        if self.detector.empty():
+            raise ModelStartupError(
+                "face_detector_unavailable", "File Haar Cascade tidak terbaca oleh OpenCV."
+            )
 
     def _forward(self, face: np.ndarray, explain: bool):
         result = self.run(face=prepare_face(face))

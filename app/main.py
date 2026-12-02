@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from .model import ExpressionPredictor, InvalidImage, ModelMetadata
+from .model import ExpressionPredictor, InvalidImage, ModelMetadata, ModelStartupError
 
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
@@ -36,15 +36,27 @@ def create_app(predictor_factory=ExpressionPredictor):
         app.state.predictor = None
         app.state.metadata = None
         app.state.error = None
+        app.state.error_code = None
         try:
             app.state.metadata = ModelMetadata.read(metadata_path)
-            app.state.predictor = await run_in_threadpool(predictor_factory, model_path, app.state.metadata)
         except FileNotFoundError as error:
-            app.state.error = f"Letakkan {Path(error.filename).name if error.filename else model_path.name} di folder models, lalu jalankan ulang."
-            logger.warning("Model belum siap: %s", error)
-        except Exception:
-            app.state.error = "Model gagal dimuat. Periksa model, metadata, dan log terminal."
-            logger.exception("Model gagal dimuat")
+            app.state.error_code = "missing_metadata"
+            app.state.error = f"File {metadata_path.name} tidak ditemukan. Periksa folder models di repo."
+            logger.warning("Metadata belum siap: %s", error)
+        except (OSError, KeyError, TypeError, ValueError):
+            app.state.error_code = "invalid_metadata"
+            app.state.error = "Metadata tidak dapat dibaca. Gunakan rafdb_metadata.json dari paket webapp."
+            logger.exception("Metadata gagal dimuat")
+        else:
+            try:
+                app.state.predictor = await run_in_threadpool(predictor_factory, model_path, app.state.metadata)
+            except ModelStartupError as error:
+                app.state.error_code, app.state.error = error.code, str(error)
+                logger.exception("Startup model gagal [%s]", error.code)
+            except Exception:
+                app.state.error_code = "startup_error"
+                app.state.error = "Startup model gagal. Cari baris exception terakhir di Runtime Logs."
+                logger.exception("Startup model gagal [startup_error]")
         yield
 
     webapp = FastAPI(title="Analisis Ekspresi Wajah", version="1.0", lifespan=lifespan)
@@ -59,8 +71,10 @@ def create_app(predictor_factory=ExpressionPredictor):
         state = request.app.state
         return {
             "ready": state.predictor is not None,
+            "runtime": "litert",
             "dataset": state.metadata.dataset if state.metadata else None,
             "error": state.error,
+            "error_code": state.error_code,
         }
 
     @webapp.post("/api/predict")
