@@ -1,9 +1,0 @@
-{
-  "model_name": "custom_cnn_rafdb",
-  "dataset": "shuvoalok/raf-db-dataset",
-  "classes_in_output_order": ["angry", "disgust", "fear", "happy", "sad", "surprise", "neutral"],
-  "input_shape_hwc": [48, 48, 1],
-  "input_pixel_range": [0, 255],
-  "output": "logits",
-  "gradcam_layer": "block_3_2_relu"
-}

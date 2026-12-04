@@ -1,0 +1,26 @@
+{
+  "model_name": "vggface_rafdb",
+  "dataset": "shuvoalok/raf-db-dataset",
+  "classes_in_output_order": [
+    "angry",
+    "disgust",
+    "fear",
+    "happy",
+    "sad",
+    "surprise",
+    "neutral"
+  ],
+  "input_shape_hwc": [
+    224,
+    224,
+    3
+  ],
+  "color_space": "RGB",
+  "pretrained_backbone": "VGGFace VGG16 v1 (no-top)",
+  "input_pixel_range": [
+    0,
+    255
+  ],
+  "output": "logits",
+  "gradcam_layer": "gradcam_features"
+}

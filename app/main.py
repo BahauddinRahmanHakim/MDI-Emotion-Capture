@@ -31,8 +31,8 @@ async def read_image_bytes(request: Request) -> bytes:
 def create_app(predictor_factory=ExpressionPredictor):
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        model_path = Path(os.environ.get("MODEL_PATH", PROJECT_DIR / "models" / "rafdb_emotion_cnn.tflite"))
-        metadata_path = Path(os.environ.get("MODEL_METADATA_PATH", PROJECT_DIR / "models" / "rafdb_metadata.json"))
+        model_path = Path(os.environ.get("MODEL_PATH", PROJECT_DIR / "models" / "rafdb_vggface_emotion.tflite"))
+        metadata_path = Path(os.environ.get("MODEL_METADATA_PATH", PROJECT_DIR / "models" / "rafdb_vggface_metadata.json"))
         app.state.predictor = None
         app.state.metadata = None
         app.state.error = None
@@ -45,7 +45,7 @@ def create_app(predictor_factory=ExpressionPredictor):
             logger.warning("Metadata belum siap: %s", error)
         except (OSError, KeyError, TypeError, ValueError):
             app.state.error_code = "invalid_metadata"
-            app.state.error = "Metadata tidak dapat dibaca. Gunakan rafdb_metadata.json dari paket webapp."
+            app.state.error = "Metadata tidak dapat dibaca. Gunakan rafdb_vggface_metadata.json dari paket webapp."
             logger.exception("Metadata gagal dimuat")
         else:
             try:
@@ -71,6 +71,7 @@ def create_app(predictor_factory=ExpressionPredictor):
         state = request.app.state
         return {
             "ready": state.predictor is not None,
+            "model_name": state.metadata.name if state.predictor is not None else None,
             "runtime": "litert",
             "dataset": state.metadata.dataset if state.metadata else None,
             "error": state.error,

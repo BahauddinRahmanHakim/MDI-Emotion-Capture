@@ -37,12 +37,18 @@ class ModelMetadata:
         data = json.loads(path.read_text(encoding="utf-8"))
         labels = tuple(data["classes_in_output_order"])
         shape = tuple(data["input_shape_hwc"])
-        if len(labels) != 7 or len(set(labels)) != 7:
-            raise ValueError("Metadata harus memuat tujuh label ekspresi yang unik.")
-        if shape != (48, 48, 1) or data["input_pixel_range"] != [0, 255]:
-            raise ValueError("Model RAF-DB harus menerima gambar 48 × 48 grayscale pada skala 0–255.")
-        if data["output"] != "logits":
-            raise ValueError("Model RAF-DB harus menghasilkan logits.")
+        expected_labels = {"angry", "disgust", "fear", "happy", "sad", "surprise", "neutral"}
+        if len(labels) != len(expected_labels) or set(labels) != expected_labels:
+            raise ValueError("Metadata RAF-DB harus memuat tujuh label ekspresi.")
+        if (
+            data["model_name"] != "vggface_rafdb"
+            or data["dataset"] != "shuvoalok/raf-db-dataset"
+            or data["gradcam_layer"] != "gradcam_features"
+            or data["output"] != "logits"
+        ):
+            raise ValueError("Gunakan metadata dari notebook VGGFace RAF-DB.")
+        if shape != (224, 224, 3) or data["color_space"] != "RGB" or data["input_pixel_range"] != [0, 255]:
+            raise ValueError("VGGFace RAF-DB membutuhkan input RGB 224 × 224 pada rentang 0–255.")
         return cls(data["model_name"], labels, shape, data["gradcam_layer"], data["dataset"])
 
 
@@ -67,9 +73,16 @@ def crop_face(image: np.ndarray, box: tuple[int, int, int, int]) -> np.ndarray:
 
 
 def prepare_face(face: np.ndarray) -> np.ndarray:
-    grayscale = cv2.cvtColor(face, cv2.COLOR_RGB2GRAY)
-    grayscale = cv2.resize(grayscale, (48, 48), interpolation=cv2.INTER_AREA)
-    return grayscale[np.newaxis, ..., np.newaxis].astype(np.float32)
+    # Decode menyediakan RGB. Konversi ke BGR dan pengurangan mean ada di model.
+    channels = [
+        np.asarray(
+            Image.fromarray(face[..., channel].astype(np.float32)).resize(
+                (224, 224), Image.Resampling.BILINEAR
+            )
+        )
+        for channel in range(3)
+    ]
+    return np.stack(channels, axis=-1)[np.newaxis, ...]
 
 
 def image_png(image: Image.Image) -> str:
@@ -183,7 +196,7 @@ class ExpressionPredictor:
         logits, heatmap = result["logits"], result["heatmap"]
         if logits.shape != (1, len(metadata.labels)) or not np.isfinite(logits).all():
             raise ModelStartupError("invalid_logits", "Skor dari model tidak cocok dengan tujuh kelas pada metadata.")
-        if heatmap.shape != (12, 12) or not np.isfinite(heatmap).all():
+        if heatmap.shape != (14, 14) or not np.isfinite(heatmap).all():
             raise ModelStartupError("invalid_heatmap", "Heatmap dari model tidak cocok dengan konfigurasi RAF-DB.")
 
         try:
